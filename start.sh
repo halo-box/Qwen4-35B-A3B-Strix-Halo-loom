@@ -47,11 +47,24 @@ BUDGET_GIB=$(awk -v g="$gtt_limit" -v r="$ram" -v m="$GTT_MARGIN_GIB" -v k="$RAM
 [[ -z "$PARALLEL" || "$PARALLEL" =~ ^[1-4]$ ]] || die "PARALLEL must be empty (as many as memory admits) or 1-4, got '$PARALLEL'"
 [[ "$DRAFT_N" =~ ^[0-9]+$ ]] && ((DRAFT_N <= 15)) || die "DRAFT_N must be 0-15, got '$DRAFT_N'"
 
+((DRAFT_N == 0)) && : "${CONTINUATION_EPOCHS:=1}"
+[[ -z "$CONTINUATION_EPOCHS" || "$CONTINUATION_EPOCHS" == 1 || ( "$CONTINUATION_EPOCHS" == 2 && DRAFT_N -gt 0 ) ]] \
+    || die "CONTINUATION_EPOCHS must be 1, or 2 with DRAFT_N > 0, got '$CONTINUATION_EPOCHS'"
+[[ -z "$PREFILL_CAPACITY" ]] || { [[ "$PREFILL_CAPACITY" =~ ^[0-9]+$ ]] && ((PREFILL_CAPACITY >= 1 && PREFILL_CAPACITY <= 32768)); } \
+    || die "PREFILL_CAPACITY must be 1-32768, got '$PREFILL_CAPACITY'"
 DEF="\"kind\": \"text\", \"context_capacity\": $CONTEXT_PER_SLOT, \"draft_depth\": $DRAFT_N"
-((DRAFT_N == 0)) && DEF+=", \"continuation_epochs\": 1"
-[[ -n "$PARALLEL" ]] && DEF+=", \"max_sessions\": $PARALLEL"
-[[ -n "$PREFILL_CAPACITY" ]] && DEF+=", \"prefill_capacity\": $PREFILL_CAPACITY"
-[[ -n "$MAX_TOKENS" ]] && DEF+=", \"max_tokens\": $MAX_TOKENS"
+for f in PARALLEL:max_sessions MAX_TOKENS:max_tokens PREFILL_CAPACITY:prefill_capacity \
+         CONTINUATION_EPOCHS:continuation_epochs ADMISSION_OVERTAKES:admission_overtakes ROWS:rows \
+         CHECKPOINT_CAPACITY:checkpoint_capacity PREFIX_CACHE_CAPACITY:prefix_cache_capacity \
+         SESSION_CACHE_CAPACITY:session_cache_capacity CACHE_TARGET_BYTES:cache_target_bytes \
+         PENDING_REQUESTS:pending_requests; do
+    n=${f%%:*}; v=${!n}; [[ -n "$v" ]] || continue
+    [[ "$v" =~ ^[0-9]+$ ]] || die "$n must be a whole number, got '$v'"
+    DEF+=", \"${f#*:}\": $v"
+done
+[[ -z "$WAIT_MODE" || "$WAIT_MODE" == active || "$WAIT_MODE" == blocking ]] || die "WAIT_MODE must be active or blocking"
+[[ -z "$POOL_BACKING" || "$POOL_BACKING" == elastic || "$POOL_BACKING" == fixed ]] || die "POOL_BACKING must be elastic or fixed"
+[[ -z "$PARAMETER_MODE" || "$PARAMETER_MODE" == file || "$PARAMETER_MODE" == direct ]] || die "PARAMETER_MODE must be file or direct"
 DEPLOYMENT=$(cat <<EOF
 {"name": "$SERVED_NAME",
  "model": {"path": "$MODEL_DIR/model.json", "preset": "$PRESET"},
@@ -60,6 +73,10 @@ EOF
 )
 SERVE=("$VENV/bin/loom-serve" --model="$PWD/.local/serve.json" "--device=$DEVICE" --listen="$HOST:$PORT"
        --workers="$WORKERS" --memory_bytes="${BUDGET_GIB}gib")
+[[ -n "$WAIT_MODE" ]] && SERVE+=(--wait_mode="$WAIT_MODE")
+[[ -n "$POOL_BACKING" ]] && SERVE+=(--pool_backing="$POOL_BACKING")
+[[ -n "$MEMORY_PREWARM" ]] && SERVE+=(--memory_prewarm_bytes="$MEMORY_PREWARM")
+[[ -n "$PARAMETER_MODE" ]] && SERVE+=(--parameter_mode="$PARAMETER_MODE")
 # shellcheck disable=SC2206
 [[ -n "$EXTRA_ARGS" ]] && SERVE+=($EXTRA_ARGS)
 SERVE+=("${EXTRA[@]}")

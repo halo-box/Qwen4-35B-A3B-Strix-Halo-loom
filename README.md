@@ -58,7 +58,9 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/
 ```
 
 Any OpenAI client works with `base_url="http://127.0.0.1:8080/v1"` and the model `Qwen4-35B-A3B`. Loom
-requires the `model` field. Streaming, tool calls and images (OpenAI `image_url` parts) work. Thinking text comes
+requires the `model` field. Streaming, tool calls and images work: the `vision-mtp` preset loads the BF16 vision
+tower, and images go in as OpenAI `image_url` parts (up to 4 a conversation, 4096 × 4096 pixels each, 1,024 image
+tokens each by default). Thinking text comes
 back as `reasoning_content`. **Thinking is off by default** here (Loom 0.3.0 reports `default_reasoning_level:
 none`), despite the package card: send `"chat_template_kwargs": {"enable_thinking": true}`, or
 `reasoning_effort` (`low`, `medium`, `high` or `xhigh`), to turn it on. The server samples with the model card's thinking-mode
@@ -132,12 +134,14 @@ Loom returns no server-side prompt timings, so sparkDash measures prefill from t
 also counts the request's overhead.
 
 `bench/perf.sh` runs the package card's own benchmark (loom-skills `perf.py`, `--seed 7 --long`, thinking off, one
-session), as in the PR. One run here, against the PR's figures:
+session), as in the PR. Both runs here use the PR's package (`6ad1416`), the same programs the PR measured; the second
+ran straight after a sparkDash sweep. Run 1 used one repeat per row, run 2 perf.py's five. The last column is the
+figure the PR reports.
 
-| tok/s | This recipe | Discussion #1 |
-| --- | ---: | ---: |
-| Prefill, 8k / 16k / 32k | 3,727 / 3,884 / 3,907 | 4,099 / 4,088 / 4,124 |
-| Decode at 32k (MTP, acceptance 61%) | 89.8 | 90.1 |
+| tok/s | Run 1 | Run 2 | Reported in discussion #1 |
+| --- | ---: | ---: | ---: |
+| Prefill, 8k / 16k / 32k | 3,913 / 4,087 / 4,086 | 3,727 / 3,884 / 3,907 | 4,099 / 4,088 / 4,124 |
+| Decode at 32k (MTP, acceptance 61%) | 89.7 | 89.8 | 90.1 |
 
 ## Configuration
 
@@ -157,11 +161,31 @@ after `--` go to `loom-serve` last (`./start.sh restart -- --heartbeat_ms=0`).
 | `CONTEXT_PER_SLOT` | `262144` | tokens one request may use, prompt and reply, a multiple of 64 up to 1,048,576 |
 | `PARALLEL` | empty | empty: as many requests at once as memory admits; 1 to 4: at most that many (more do not compile, see [Open work](#open-work)) |
 | `DRAFT_N` | `3` | MTP draft depth; 0 turns drafting off |
-| `PREFILL_CAPACITY` | the preset's (16384) | tokens per prefill submission, up to 32,768 |
 | `MAX_TOKENS` | the preset's (65536) | the reply limit for a request that sets none |
 | `DEVICE` | `amdgpu://?completion_spin_ns=4294967295` | the HAL device; the query makes the server wait actively for the GPU, as the card measures (one CPU core busy while the GPU works) |
 | `WORKERS` | `8` | CPU workers for compiling, scheduling and images |
 | `UNIT` | `qwen4-35b-a3b-loom` | the systemd user unit |
+
+### Loom's own settings
+
+These go into the deployment document or onto `loom-serve`'s command line. Empty, the default, keeps the preset's
+value or Loom's own. `bench/plans/scheduling.txt` measures them.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PREFILL_CAPACITY` | preset: 16384 | tokens admitted to one prefill submission, shared by all requests, up to 32,768. The PR raised it from 4096; 8192 trips an hrx-loom 0.3.0 scheduler error |
+| `CONTINUATION_EPOCHS` | preset: 2 | decode epochs the GPU runs per scheduling turn without the host, 1 or 2 (2 needs drafting) |
+| `ADMISSION_OVERTAKES` | Loom: `ROWS` | how many smaller requests may start ahead of an oldest request that does not fit yet; 0 is first come, first served |
+| `ROWS` | preset: 4 | rows allocated at load; the server adds more as requests arrive |
+| `CHECKPOINT_CAPACITY` | preset: 4 | pinned slots for `/v1/checkpoints` |
+| `PREFIX_CACHE_CAPACITY` | Loom: automatic | shared prompt prefixes kept for reuse; 0 turns the prefix cache off |
+| `SESSION_CACHE_CAPACITY` | Loom: automatic | idle conversations kept so a follow-up continues without prefill; 0 turns it off |
+| `CACHE_TARGET_BYTES` | Loom: 2 GiB | soft size of the two caches above, in bytes |
+| `PENDING_REQUESTS` | Loom: 32 | requests that may wait in the queue; past that, HTTP 503 |
+| `WAIT_MODE` | Loom: `active` | `blocking` waits for the GPU without spinning a CPU core |
+| `POOL_BACKING` | Loom: `elastic` | `fixed` commits the memory at load instead of as requests grow |
+| `MEMORY_PREWARM` | Loom: 0 | memory acquired when the pool starts, such as `40gib` |
+| `PARAMETER_MODE` | Loom: `file` | how the weights are read: `file` or `direct` |
 
 ### What `start.sh` does
 
@@ -190,7 +214,7 @@ and `MemTotal` minus `CmaFree` minus 6 GiB. Loom does not pass it: a request tha
   `head_q6_k_wmma_m32` kernel fails to compile for RDNA 3.5 (`branch lowering constraint 'masked_region_exits_by_cfg'
   is not satisfied`), on `main` too. Without `max_sessions` the server grows past 4 requests by itself, and 8 at once
   are measured. `PARALLEL` is limited to 1 to 4 for that reason.
-- **Measurements.** `bench/plans/draft.txt`, `prefill.txt`, `slots.txt` and `window.txt` with `bench/sweep.sh`,
+- **Measurements.** `bench/plans/draft.txt`, `prefill.txt`, `slots.txt`, `window.txt` and `scheduling.txt` with `bench/sweep.sh`,
   `bench/memory.sh bench/plans/memory.txt`, and `tests/check.py --window --long 8`.
 - **Thinking off by default.** The package card says thinking is on by default; Loom 0.3.0 serves it off unless the
   request asks. sparkDash asks explicitly (`enable_thinking`), so the prose rows above ran with thinking on.

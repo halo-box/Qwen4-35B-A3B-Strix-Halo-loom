@@ -1,0 +1,9 @@
+# Loom's scheduling: device-fed epochs per turn, admission order, the CPU wait, the prompt caches. Decode at 1-8 requests, prefill 8k and 32k.
+epochs-2      |                                             | --clients 1,4,8 --prefill 8192,32768
+epochs-1      | CONTINUATION_EPOCHS=1                       | --clients 1,4,8 --prefill 8192,32768
+fifo          | ADMISSION_OVERTAKES=0                       | --clients 1,4,8 --prefill ""
+rows-8        | ROWS=8                                      | --clients 1,4,8 --prefill ""
+blocking      | WAIT_MODE=blocking                          | --clients 1,4,8 --prefill 8192,32768
+no-caches     | PREFIX_CACHE_CAPACITY=0 SESSION_CACHE_CAPACITY=0 | --clients 1,4,8 --prefill 8192,32768
+fixed-pool    | POOL_BACKING=fixed                          | --clients 1,4,8 --prefill 8192,32768
+direct-params | PARAMETER_MODE=direct                       | --clients 1,4,8 --prefill 8192,32768
