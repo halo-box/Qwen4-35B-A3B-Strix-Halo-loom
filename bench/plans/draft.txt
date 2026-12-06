@@ -1,0 +1,7 @@
+# How long a draft: one request, decode only, median of 3.
+draft-0 | DRAFT_N=0 | --clients 1 --prefill ""
+draft-1 | DRAFT_N=1 | --clients 1 --prefill ""
+draft-2 | DRAFT_N=2 | --clients 1 --prefill ""
+draft-3 | DRAFT_N=3 | --clients 1 --prefill ""
+draft-4 | DRAFT_N=4 | --clients 1 --prefill ""
+draft-5 | DRAFT_N=5 | --clients 1 --prefill ""

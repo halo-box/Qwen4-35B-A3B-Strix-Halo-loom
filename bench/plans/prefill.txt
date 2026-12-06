@@ -1,0 +1,5 @@
+# Tokens per prefill submission: the PR's 16384 against the previous 4096 and the largest the package allows. Prefill only.
+# 8192 trips an hrx-loom 0.3.0 scheduler error (the PR's note).
+pf-4096  | PREFILL_CAPACITY=4096  | --clients "" --prefill 8192,32768,131072
+pf-16384 | PREFILL_CAPACITY=16384 | --clients "" --prefill 8192,32768,131072
+pf-32768 | PREFILL_CAPACITY=32768 | --clients "" --prefill 8192,32768,131072

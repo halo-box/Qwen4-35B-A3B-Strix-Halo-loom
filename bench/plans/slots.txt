@@ -1,0 +1,4 @@
+# At most 4 requests at once (max_sessions) against as many as memory admits: decode only, median of 3.
+p4        | PARALLEL=4            | --clients 1,2,4,8 --prefill ""
+unbounded |                       | --clients 1,2,4,8 --prefill ""
+p-none    | DRAFT_N=0             | --clients 1,2,4,8 --prefill ""

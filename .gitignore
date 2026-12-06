@@ -1,0 +1,6 @@
+.env
+.venv/
+.local/
+bench/data/
+results/
+__pycache__/

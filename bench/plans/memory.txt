@@ -1,0 +1,8 @@
+# The README memory table: requests of a given prompt size all at once, peak GTT. Smallest first; bench/memory.sh stops at the first that fails.
+1x32k        |                          | 1 32000
+1x250k       |                          | 1 250000
+4x64k        |                          | 4 64000
+8x32k        |                          | 8 32000
+4x250k       |                          | 4 250000
+8x128k       |                          | 8 128000
+1x1M         | CONTEXT_PER_SLOT=1048576 | 1 1000000

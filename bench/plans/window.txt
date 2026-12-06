@@ -1,0 +1,3 @@
+# 262k windows against 1M: does the window alone change speed? Same depths on both, then the depths only 1M reaches.
+w-262k | CONTEXT_PER_SLOT=262144  | --clients 1 --prefill 8192,131072
+w-1m   | CONTEXT_PER_SLOT=1048576 | --clients 1 --prefill 8192,131072,524288
