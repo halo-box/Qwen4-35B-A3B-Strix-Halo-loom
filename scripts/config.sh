@@ -23,9 +23,8 @@ _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # ── Model ────────────────────────────────────────────────────────────────────
 : "${PACKAGE:=loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom}"
-# The head of loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom discussion #1 (prefill: 16k chunks, split chunked GDN).
-# Once it is merged, set this to main's commit.
-: "${REVISION:=6ad1416cbad5f8548b95e21823e8f0d12bf21554}"
+# main of loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom: PR #1 (prefill) with its fixes, PR #3, PR #5 and the DFlash2 drafter.
+: "${REVISION:=da3648458a5fd85b7e354a98f38bb69aec30bc90}"
 : "${PRESET:=vision-mtp}"
 : "${GGUF_DIR:=$HOME/models/qwen4-35b-a3b}"   # unsloth's files, shared with the strix-llama recipe
 : "${MODEL_DIR:=$HOME/models/qwen4-35b-a3b-loom}"  # the installed Loom package; its weights are hardlinks into GGUF_DIR
@@ -37,7 +36,7 @@ _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${PARALLEL:=}"                      # empty: as many requests at once as memory admits; 1-4: at most that many
 : "${CONTEXT_PER_SLOT:=262144}"        # tokens each request may use (prompt + reply), a multiple of 64, up to MODEL_CONTEXT
 : "${MODEL_CONTEXT:=1048576}"
-: "${DRAFT_N:=3}"                      # MTP draft depth; 0 turns drafting off
+: "${DRAFT_N:=}"                       # draft depth; empty: the preset's 7 (MTP drafts at most 3); 0 turns drafting off
 : "${MAX_TOKENS:=}"                    # default reply limit when a request sets none; empty: the preset's 65536
 
 # ── Loom scheduling (deployment document; empty: the preset's or Loom's default) ─

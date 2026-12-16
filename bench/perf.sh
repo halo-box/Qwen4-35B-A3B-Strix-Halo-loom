@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 . scripts/config.sh
 LABEL=${1:?usage: bench/perf.sh LABEL [perf.py args]}; shift
-SKILLS_REV=1c921b994c7cc528235e3b29f42765e732270bf6
+SKILLS_REV=f47044f994c156a0ef5bfa46bfa41f3461f0595c
 SKILLS=bench/data/loom-skills
 if [[ "$(git -C "$SKILLS" rev-parse HEAD 2>/dev/null)" != "$SKILLS_REV" || ! -d $SKILLS/skills/loom-port-llm/starter ]]; then
     rm -rf "$SKILLS"

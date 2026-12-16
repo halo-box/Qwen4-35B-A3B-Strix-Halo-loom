@@ -11,17 +11,23 @@ This recipe is glue around other people's work. Where a file, setting or idea ca
   (`completion_spin_ns`).
 - [loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom](https://huggingface.co/loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom), the Loom
   package this recipe serves (its `.loom` programs, `model.json` card and presets), generated with
-  [loom-fun/loom-skills](https://github.com/loom-fun/loom-skills). The recipe pins
+  [loom-fun/loom-skills](https://github.com/loom-fun/loom-skills). The recipe pins `main` at `da36484`, which has
   [discussion #1](https://huggingface.co/loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom/discussions/1) (16k prefill chunks,
-  split chunked gated delta-net, HC split-K 4), which follows loom-skills `gen_gdn_chunk.py`, llama.cpp's
-  `build_delta_net_chunking` and fla's `chunk_gated_delta_rule`. The package card credits the rest of its techniques.
+  split chunked gated delta-net, HC split-K 4, following loom-skills `gen_gdn_chunk.py`, llama.cpp's
+  `build_delta_net_chunking` and fla's `chunk_gated_delta_rule`) with its fixes,
+  [#3](https://huggingface.co/loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom/discussions/3) (64 pending requests),
+  [#5](https://huggingface.co/loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom/discussions/5) (screened output and draft heads,
+  Anshu Arya) and the hybrid DFlash2 and MTP drafter. The package card credits the rest of its techniques.
 
 ## Model
 
 - [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B), by the Qwen team (Apache 2.0).
-- [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) @ `0813a7b`, quantized by
+- [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) @ `400b911`, quantized by
   [Unsloth](https://unsloth.ai): `UD-Q4_K_XL`, the `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` draft head and the vision tower
-  `mmproj-BF16.gguf`. The same files as the strix-llama recipe, except the BF16 vision tower.
+  `mmproj-BF16.gguf`. The same folder as the strix-llama recipe.
+- [loom-fun/Qwen4-35B-A3B-dflash2-GGUF](https://huggingface.co/loom-fun/Qwen4-35B-A3B-dflash2-GGUF) @ `fa5e3c7`: the
+  DFlash2 drafter as a Q8_0 GGUF, converted from
+  [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) (Apache 2.0).
 
 ## Settings and measurements
 

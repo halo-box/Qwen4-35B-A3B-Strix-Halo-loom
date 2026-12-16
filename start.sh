@@ -45,15 +45,15 @@ BUDGET_GIB=$(awk -v g="$gtt_limit" -v r="$ram" -v m="$GTT_MARGIN_GIB" -v k="$RAM
 # The package's head kernel fails to compile for more than 4 rows when max_sessions is set (README, Open work);
 # without it, the server grows past 4 requests at once by itself.
 [[ -z "$PARALLEL" || "$PARALLEL" =~ ^[1-4]$ ]] || die "PARALLEL must be empty (as many as memory admits) or 1-4, got '$PARALLEL'"
-[[ "$DRAFT_N" =~ ^[0-9]+$ ]] && ((DRAFT_N <= 15)) || die "DRAFT_N must be 0-15, got '$DRAFT_N'"
+[[ -z "$DRAFT_N" ]] || { [[ "$DRAFT_N" =~ ^[0-9]+$ ]] && ((DRAFT_N <= 15)); } || die "DRAFT_N must be empty or 0-15, got '$DRAFT_N'"
 
-((DRAFT_N == 0)) && : "${CONTINUATION_EPOCHS:=1}"
-[[ -z "$CONTINUATION_EPOCHS" || "$CONTINUATION_EPOCHS" == 1 || ( "$CONTINUATION_EPOCHS" == 2 && DRAFT_N -gt 0 ) ]] \
+[[ "$DRAFT_N" == 0 ]] && : "${CONTINUATION_EPOCHS:=1}"
+[[ -z "$CONTINUATION_EPOCHS" || "$CONTINUATION_EPOCHS" == 1 || ( "$CONTINUATION_EPOCHS" == 2 && "$DRAFT_N" != 0 ) ]] \
     || die "CONTINUATION_EPOCHS must be 1, or 2 with DRAFT_N > 0, got '$CONTINUATION_EPOCHS'"
 [[ -z "$PREFILL_CAPACITY" ]] || { [[ "$PREFILL_CAPACITY" =~ ^[0-9]+$ ]] && ((PREFILL_CAPACITY >= 1 && PREFILL_CAPACITY <= 32768)); } \
     || die "PREFILL_CAPACITY must be 1-32768, got '$PREFILL_CAPACITY'"
-DEF="\"kind\": \"text\", \"context_capacity\": $CONTEXT_PER_SLOT, \"draft_depth\": $DRAFT_N"
-for f in PARALLEL:max_sessions MAX_TOKENS:max_tokens PREFILL_CAPACITY:prefill_capacity \
+DEF="\"kind\": \"text\", \"context_capacity\": $CONTEXT_PER_SLOT"
+for f in DRAFT_N:draft_depth PARALLEL:max_sessions MAX_TOKENS:max_tokens PREFILL_CAPACITY:prefill_capacity \
          CONTINUATION_EPOCHS:continuation_epochs ADMISSION_OVERTAKES:admission_overtakes ROWS:rows \
          CHECKPOINT_CAPACITY:checkpoint_capacity PREFIX_CACHE_CAPACITY:prefix_cache_capacity \
          SESSION_CACHE_CAPACITY:session_cache_capacity CACHE_TARGET_BYTES:cache_target_bytes \
@@ -111,7 +111,7 @@ sync
 mkdir -p .local
 echo "$DEPLOYMENT" > .local/serve.json
 "${UNIT_CMD[@]}"
-echo "  unit $UNIT; $([[ -n $PARALLEL ]] && echo "at most $PARALLEL requests" || echo "as many requests as fit") at once, each up to $CONTEXT_PER_SLOT tokens, MTP draft $DRAFT_N; budget ${BUDGET_GIB} of $(printf %.0f "$gtt_limit") GiB GTT"
+echo "  unit $UNIT; $([[ -n $PARALLEL ]] && echo "at most $PARALLEL requests" || echo "as many requests as fit") at once, each up to $CONTEXT_PER_SLOT tokens, draft depth ${DRAFT_N:-of the preset}; budget ${BUDGET_GIB} of $(printf %.0f "$gtt_limit") GiB GTT"
 
 # ── 3. Compile ───────────────────────────────────────────────────────────────
 step 3/4 "Compile"

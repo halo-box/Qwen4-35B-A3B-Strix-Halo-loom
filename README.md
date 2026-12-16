@@ -4,15 +4,12 @@
 
 This recipe serves Qwen4-35B-A3B (MoE, 35B total, 3B active per token) from one 128 GB AMD Strix Halo through an
 OpenAI-compatible API, with AMD's [Loom](https://github.com/ROCm/hrx-system) compiler and server. It serves the [loom-fun Loom package](https://huggingface.co/loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom) for
-unsloth's unmodified UD-Q4_K_XL GGUF, with the MTP head and the vision tower. Several requests run at once, each with
-its own window. The scripts come from the
+unsloth's unmodified UD-Q4_K_XL GGUF, with the vision tower and two drafters: loom-fun's DFlash2 and unsloth's MTP
+head. Several requests run at once, each with its own window. The scripts come from the
 [strix-llama recipe](https://github.com/halo-box/Qwen4-35B-A3B-Strix-Halo-strix-llama).
 
-> **Status: partly measured, on a draft package revision.** The recipe pins
-> [discussion #1](https://huggingface.co/loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom/discussions/1) of the package
-> (faster prefill), which is a draft: its correctness gates have not run, and one tool-call check fails on it (see
-> [Open work](#open-work)). Set `REVISION` to the package's `main` until it is merged. Speed is measured at the
-> defaults; the sweeps and the memory table are open.
+> **Status: measured at the defaults, on the package's `main` (`da36484`).** The sweeps other than drafting and the
+> memory table are open (see [Open work](#open-work)).
 
 ## At a glance
 
@@ -21,10 +18,10 @@ sparkDash, one sweep, the defaults below.
 | | |
 | --- | ---: |
 | Requests at once, each with a 262,144-token window | 8 measured; as many as memory admits |
-| Decode, one request (prose / code) | 85.8 / 133.1 tok/s |
-| Decode, 8 requests together (prose / code) | 228.1 / 251.7 tok/s |
-| Prefill, 32k / 128k-token prompt | 3,972 / 3,748 tok/s |
-| GPU memory, once loaded | 45.4 GiB, growing with use |
+| Decode, one request (prose / code) | 110.2 / 214.0 tok/s |
+| Decode, 8 requests together (prose / code) | 305.9 / 335.9 tok/s |
+| Prefill, 32k / 128k-token prompt | 4,454 / 4,231 tok/s |
+| GPU memory, once loaded | 47.7 GiB, growing with use |
 
 ## Quick start
 
@@ -40,12 +37,17 @@ cd Qwen4-35B-A3B-Strix-Halo-loom
 ```
 
 The first start installs `hrx-loom` 0.3.0 from PyPI into `.venv`, downloads unsloth's files (about 36.4 GiB into
-`~/models/qwen4-35b-a3b`, the strix-llama recipe's folder, so a machine that has that recipe downloads only the
-0.9 GiB BF16 vision tower), checks each against Hugging Face's sha256, and installs the Loom package into
+`~/models/qwen4-35b-a3b`, the strix-llama recipe's folder) and loom-fun's DFlash2 drafter (0.4 GiB, into its
+`loom-dflash2` subfolder), checks each against Hugging Face's sha256, and installs the Loom package into
 `~/models/qwen4-35b-a3b-loom` with `loom-fetch`. The package's weights are hardlinks to the downloaded files. Then
-`loom-serve` compiles the programs for the GPU (about 25 s, on every start), reads the weights on the first request and
-answers a smoke test. `start.sh` prints `Qwen4-35B-A3B is now LIVE on http://127.0.0.1:8080/v1`, about 40 s after
-it starts once the files are there.
+`loom-serve` compiles the programs for the GPU (about 3 s), reads the weights on the first request and answers a smoke
+test. `start.sh` prints `Qwen4-35B-A3B is now LIVE on http://127.0.0.1:8080/v1` once the files are there.
+
+The marker next to each file (`<file>.verified`) records the sha256 it was checked against. A file whose marker names
+another sha256 is checked again and replaced if it differs: unsloth republished the first UD-Q4_K_XL shard and the MTP
+head on 2026-12-07 under the same names and sizes, and its earlier commit is gone. The strix-llama recipe reads the same
+folder, so it serves the republished files from then on. Its own DFlash2 file has the same name as loom-fun's but other
+contents, which is why loom-fun's has a folder of its own.
 
 ## Using the server
 
@@ -61,11 +63,26 @@ Any OpenAI client works with `base_url="http://127.0.0.1:8080/v1"` and the model
 requires the `model` field. Streaming, tool calls and images work: the `vision-mtp` preset loads the BF16 vision
 tower, and images go in as OpenAI `image_url` parts (up to 4 a conversation, 4096 × 4096 pixels each, 1,024 image
 tokens each by default). Thinking text comes
-back as `reasoning_content`. **Thinking is off by default** here (Loom 0.3.0 reports `default_reasoning_level:
-none`), despite the package card: send `"chat_template_kwargs": {"enable_thinking": true}`, or
-`reasoning_effort` (`low`, `medium`, `high` or `xhigh`), to turn it on. The server samples with the model card's thinking-mode
+back as `reasoning_content`. Thinking is on by default; send `"chat_template_kwargs": {"enable_thinking": false}` to
+turn it off, or `reasoning_effort` (`low`, `medium`, `high` or `xhigh`) to set it. The server samples with the model card's thinking-mode
 values (temperature 1.0, top-p 0.95, top-k 20) unless a request sets its own. A request without `max_tokens` may
 write up to 65,536 tokens, and its prompt plus that must fit the window, or it is refused with HTTP 400.
+
+### Drafting
+
+The preset drafts with `"drafter": "auto"`, 7 tokens deep: DFlash2 on code, math and tool calls, unsloth's MTP head
+(at most 3 deep) on prose and from 8,192 tokens of context. Every drafter gives the same output as no drafter. A
+request may pick its own with `"drafter"`: `"auto"`, `"dflash2"`, `"mtp"` or `"off"`. One request, 1,024 tokens,
+thinking off, median of 3 (`tok/s`, the drafted tokens accepted in brackets):
+
+| `drafter` | Code, temperature 0 | Prose, temperature 0.7 |
+| --- | ---: | ---: |
+| `auto` (default) | 179.7 (72%) | 90.7 (47%) |
+| `dflash2` | 179.7 (72%) | 83.3 (28%) |
+| `mtp` | 139.3 (83%) | 89.3 (48%) |
+| `off` | 62.2 | 61.2 |
+
+`auto` is DFlash2 where DFlash2 is faster and MTP where it is not, so the recipe keeps it.
 
 ```bash
 ./start.sh restart                            # after changing a setting
@@ -108,40 +125,50 @@ the number of requests at once is limited by memory, not by a slot count. `CONTE
 the strix-llama recipe) is only the largest a single request may grow to. `CONTEXT_PER_SLOT=1048576 ./start.sh
 restart` allows the full window.
 
-The package card's own estimate: 32.6 GiB with the first request, 38.7 GiB with one request at 256k, 47.4 GiB at
-512k, about 56 GiB at 1M. `bench/plans/memory.txt` measures several requests at once.
+The package card measures, with elastic memory as here: 0.4 GiB idle, 45.7 GiB with the first text request and 48.4 GiB
+after an 8k prefill. Here, 47.7 GiB is in use after the smoke test. `bench/plans/memory.txt` measures several requests at once.
 
 ## Performance
 
 `bench/plans/readme.txt`: sparkDash (`sparkdash:da20ac5`) with the settings of Mia's Qwen3.8 recipes, as in the
-strix-llama recipe. Loom 0.3.0, the package at the PR revision `6ad1416`, 262k windows, MTP depth 3, no limit on
-requests at once. Decode is the median of three runs; aggregate is all requests together.
+strix-llama recipe. Loom 0.3.0, the package's `main` (`da36484`), 262k windows, the preset's drafting (`auto`, depth
+7), no limit on requests at once. Decode is the median of three runs; aggregate is all requests together. Prose runs
+with thinking on, code with thinking off. The last column is the previous revision of this recipe (the PR revision
+`6ad1416`, MTP depth 3).
 
-| Concurrent requests | Prose, aggregate | Prose, per request | Code, aggregate | Code, per request |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 85.8 tok/s | 85.8 tok/s | 133.1 tok/s | 133.1 tok/s |
-| 2 | 132.5 tok/s | 67.1 tok/s | 190.1 tok/s | 96.4 tok/s |
-| 4 | 203.7 tok/s | 52.2 tok/s | 256.4 tok/s | 67.9 tok/s |
-| 8 | 228.1 tok/s | 29.0 tok/s | 251.7 tok/s | 32.4 tok/s |
+| Concurrent requests | Prose, aggregate | Prose, per request | Code, aggregate | Code, per request | Before (prose / code, aggregate) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 110.2 tok/s | 110.2 tok/s | 214.0 tok/s | 214.0 tok/s | 85.8 / 133.1 |
+| 2 | 150.9 tok/s | 77.8 tok/s | 229.5 tok/s | 115.2 tok/s | 132.5 / 190.1 |
+| 4 | 235.0 tok/s | 60.7 tok/s | 319.0 tok/s | 81.8 tok/s | 203.7 / 256.4 |
+| 8 | 305.9 tok/s | 38.7 tok/s | 335.9 tok/s | 42.1 tok/s | 228.1 / 251.7 |
 
-| Prompt tokens | Prefill | Time to first token |
-| ---: | ---: | ---: |
-| 8,240 | 4,116 tok/s | 2.10 s |
-| 32,821 | 3,972 tok/s | 8.36 s |
-| 131,119 | 3,748 tok/s | 35.08 s |
+| Prompt tokens | Prefill | Time to first token | Before |
+| ---: | ---: | ---: | ---: |
+| 8,244 | 4,617 tok/s | 1.88 s | 4,116 tok/s |
+| 32,819 | 4,454 tok/s | 7.46 s | 3,972 tok/s |
+| 131,121 | 4,231 tok/s | 31.08 s | 3,748 tok/s |
 
 Loom returns no server-side prompt timings, so sparkDash measures prefill from the time to the first token, which
 also counts the request's overhead.
 
-`bench/perf.sh` runs the package card's own benchmark (loom-skills `perf.py`, `--seed 7 --long`, thinking off, one
-session), as in the PR. Both runs here use the PR's package (`6ad1416`), the same programs the PR measured; the second
-ran straight after a sparkDash sweep. Run 1 used one repeat per row, run 2 perf.py's five. The last column is the
-figure the PR reports.
+Draft depth, one request (`bench/plans/draft.txt`, `DRAFT_N`):
 
-| tok/s | Run 1 | Run 2 | Reported in discussion #1 |
-| --- | ---: | ---: | ---: |
-| Prefill, 8k / 16k / 32k | 3,913 / 4,087 / 4,086 | 3,727 / 3,884 / 3,907 | 4,099 / 4,088 / 4,124 |
-| Decode at 32k (MTP, acceptance 61%) | 89.7 | 89.8 | 90.1 |
+| Depth | Prose | Code |
+| ---: | ---: | ---: |
+| 0 (no drafting) | 59.7 tok/s | 60.3 tok/s |
+| 3 | 108.2 tok/s | 159.1 tok/s |
+| 5 | 112.7 tok/s | 196.3 tok/s |
+| 7 (the preset) | 111.4 tok/s | 214.2 tok/s |
+
+`bench/perf.sh` runs the package card's own benchmark (loom-skills `perf.py` at `f47044f`, the card's commit, `--seed
+7 --long`, thinking off, one session, one run). The card was measured on a 123 W Strix Halo (EVO-X2); this machine
+runs its default power limit.
+
+| tok/s | Here | Package card |
+| --- | ---: | ---: |
+| Prefill, 8k / 16k / 32k | 3,954 / 4,245 / 4,338 | 4,067 / 4,186 / 4,218 |
+| Decode at 32k (greedy, acceptance 62%) | 100.8 | 89.7 |
 
 ## Configuration
 
@@ -151,7 +178,7 @@ after `--` go to `loom-serve` last (`./start.sh restart -- --heartbeat_ms=0`).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `REVISION` | `6ad1416…` (discussion #1) | the package's commit on Hugging Face; set it to `main`'s once the PR is merged |
+| `REVISION` | `da36484…` | the package's commit on Hugging Face (`main` on 2026-12-16) |
 | `PACKAGE` / `PRESET` | `loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom` / `vision-mtp` | the Loom package and its preset |
 | `LOOM_VERSION` | `0.3.0` | `hrx-loom` from PyPI, installed into `.venv` |
 | `GGUF_DIR` | `~/models/qwen4-35b-a3b` | unsloth's files, shared with the strix-llama recipe |
@@ -160,7 +187,7 @@ after `--` go to `loom-serve` last (`./start.sh restart -- --heartbeat_ms=0`).
 | `SERVED_NAME` | `Qwen4-35B-A3B` | the model name requests use |
 | `CONTEXT_PER_SLOT` | `262144` | tokens one request may use, prompt and reply, a multiple of 64 up to 1,048,576 |
 | `PARALLEL` | empty | empty: as many requests at once as memory admits; 1 to 4: at most that many (more do not compile, see [Open work](#open-work)) |
-| `DRAFT_N` | `3` | MTP draft depth; 0 turns drafting off |
+| `DRAFT_N` | the preset's (7) | draft depth; MTP drafts at most 3; 0 turns drafting off. The drafter is chosen per request, see [Drafting](#drafting) |
 | `MAX_TOKENS` | the preset's (65536) | the reply limit for a request that sets none |
 | `DEVICE` | `amdgpu://?completion_spin_ns=4294967295` | the HAL device; the query makes the server wait actively for the GPU, as the card measures (one CPU core busy while the GPU works) |
 | `WORKERS` | `8` | CPU workers for compiling, scheduling and images |
@@ -173,7 +200,7 @@ value or Loom's own. `bench/plans/scheduling.txt` measures them.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PREFILL_CAPACITY` | preset: 16384 | tokens admitted to one prefill submission, shared by all requests, up to 32,768. The PR raised it from 4096; 8192 trips an hrx-loom 0.3.0 scheduler error |
+| `PREFILL_CAPACITY` | preset: 16384 | tokens admitted to one prefill submission, shared by all requests, up to 32,768. Discussion #1 raised it from 4096; 8192 trips an hrx-loom 0.3.0 scheduler error |
 | `CONTINUATION_EPOCHS` | preset: 2 | decode epochs the GPU runs per scheduling turn without the host, 1 or 2 (2 needs drafting) |
 | `ADMISSION_OVERTAKES` | Loom: `ROWS` | how many smaller requests may start ahead of an oldest request that does not fit yet; 0 is first come, first served |
 | `ROWS` | preset: 4 | rows allocated at load; the server adds more as requests arrive |
@@ -181,7 +208,7 @@ value or Loom's own. `bench/plans/scheduling.txt` measures them.
 | `PREFIX_CACHE_CAPACITY` | Loom: automatic | shared prompt prefixes kept for reuse; 0 turns the prefix cache off |
 | `SESSION_CACHE_CAPACITY` | Loom: automatic | idle conversations kept so a follow-up continues without prefill; 0 turns it off |
 | `CACHE_TARGET_BYTES` | Loom: 2 GiB | soft size of the two caches above, in bytes |
-| `PENDING_REQUESTS` | Loom: 32 | requests that may wait in the queue; past that, HTTP 503 |
+| `PENDING_REQUESTS` | preset: 64 | requests that may wait in the queue; past that, HTTP 503 |
 | `WAIT_MODE` | Loom: `active` | `blocking` waits for the GPU without spinning a CPU core |
 | `POOL_BACKING` | Loom: `elastic` | `fixed` commits the memory at load instead of as requests grow |
 | `MEMORY_PREWARM` | Loom: 0 | memory acquired when the pool starts, such as `40gib` |
@@ -204,22 +231,12 @@ and `MemTotal` minus `CmaFree` minus 6 GiB. Loom does not pass it: a request tha
 
 ## Open work
 
-- **The pull request.** [Discussion #1](https://huggingface.co/loom-fun/Qwen4-35B-A3B-UD-Q4_K_XL-loom/discussions/1)
-  is a draft until its `gates.sh` run passes. Here, `tests/check.py`'s tool call (`"What's the weather in Lisbon?"`,
-  `tool_choice: required`, temperature 0) fails on it with HTTP 500: the model writes `<tool_call>` twice and
-  Loom's parser refuses the reply (`generated tool call expected '<function='`). The same request passes on the
-  package's `main` (`c69b59d`). Other prompts with tools pass on both. The PR notes that greedy output diverges from
-  `main` after about 10 tokens; this is one such divergence, and the parser does not tolerate it.
 - **More than 4 requests with `max_sessions`.** With `max_sessions` above 4 (with or without drafts), the package's
   `head_q6_k_wmma_m32` kernel fails to compile for RDNA 3.5 (`branch lowering constraint 'masked_region_exits_by_cfg'
   is not satisfied`), on `main` too. Without `max_sessions` the server grows past 4 requests by itself, and 8 at once
-  are measured. `PARALLEL` is limited to 1 to 4 for that reason.
-- **Measurements.** `bench/plans/draft.txt`, `prefill.txt`, `slots.txt`, `window.txt` and `scheduling.txt` with `bench/sweep.sh`,
+  are measured. `PARALLEL` is limited to 1 to 4 for that reason. Not tested again on `da36484`.
+- **Measurements.** `bench/plans/prefill.txt`, `slots.txt`, `window.txt` and `scheduling.txt` with `bench/sweep.sh`,
   `bench/memory.sh bench/plans/memory.txt`, and `tests/check.py --window --long 8`.
-- **Thinking off by default.** The package card says thinking is on by default; Loom 0.3.0 serves it off unless the
-  request asks. sparkDash asks explicitly (`enable_thinking`), so the prose rows above ran with thinking on.
-- **Compiling on every start.** `loom-serve` 0.3.0 keeps no compile cache on disk, so each start spends about 25 s
-  compiling.
 
 ## Checks
 
@@ -231,7 +248,7 @@ tests/host_test.sh                  # GPU detection against fake KFD topologies,
 tests/bootloader_test.sh            # setup.sh's package and kernel parameter steps on each boot loader, in containers
 ```
 
-On the PR revision, every check except the tool call passes (see [Open work](#open-work)).
+On `da36484`, `tests/check.py --window` passes, the tool call too.
 
 ## Requirements
 
@@ -244,8 +261,8 @@ On the PR revision, every check except the tool call passes (see [Open work](#op
   No ROCm install is needed.
 - A systemd user session, Python 3.12 or newer with `venv` (or uv), and `bash`, `curl`, `python3`, `sha256sum` and
   `pgrep`. Docker, with your user in the `docker` group, for `bench/sparkdash.py` and `tests/bootloader_test.sh`.
-- About 40 GB of free disk for the model files (none more if the strix-llama recipe's files are there), and 0.2 GB
-  for the SDK.
+- About 40 GB of free disk for the model files (2 GB more if the strix-llama recipe's files are there; its first shard
+  and MTP head are replaced by unsloth's republished ones), and 0.2 GB for the SDK.
 
 ## Benchmarks
 
